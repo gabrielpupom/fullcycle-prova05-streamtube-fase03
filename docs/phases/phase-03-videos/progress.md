@@ -7,7 +7,7 @@ status: in_progress
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 0/6 completed
+**SIs:** 1/6 completed
 
 ## Fase 02 — Linha de base
 
@@ -23,9 +23,11 @@ status: in_progress
 
 ### SI-03.1 — Infraestrutura e configuração de storage e fila
 
-- **Status:** pending
-- **Tests:** Em execução.
-- **Observations:** A validação inicial de configurações falhou como esperado antes da inclusão dos schemas S3 e Redis.
+- **Status:** completed
+- **Tests:** 6/6 testes de configuração passaram. `npx tsc --noEmit` e ESLint nos arquivos TypeScript alterados retornaram 0. Compose saudável, Redis respondeu PONG e MinIO aceitou PutObject/GetObject autenticados e negou leitura anônima. UploadPart assinado aceitou a parte do tamanho esperado, rejeitou comprimento incorreto e ListParts confirmou tamanho e ETag. A imagem do worker executou FFmpeg e ffprobe 5.1.9, gerou um MP4 e mediu duração de 1 segundo.
+- **Observations:**
+  - O container executável do worker entra no SI-03.4. O SI-03.1 entrega sua imagem base.
+  - O schema da base de desenvolvimento foi recriado em um banco novo e as duas migrations originais reaplicadas. O banco usado na primeira execução foi preservado como `streamtube_baseline_snapshot`.
 
 ### SI-03.2 — Entidades, migration e propriedade por canal
 
