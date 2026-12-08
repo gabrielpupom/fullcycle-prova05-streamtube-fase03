@@ -96,3 +96,46 @@ export class SignedVideoPartDto {
   @ApiProperty()
   expiresIn: number;
 }
+
+export class VideoMetadataDto {
+  @ApiProperty()
+  container: string;
+
+  @ApiProperty()
+  videoCodec: string;
+
+  @ApiProperty()
+  width: number;
+
+  @ApiProperty()
+  height: number;
+
+  @ApiProperty({ type: String, nullable: true })
+  audioCodec: string | null;
+}
+
+export class VideoDetailDto extends VideoStateDto {
+  @ApiProperty()
+  title: string;
+
+  @ApiProperty()
+  sizeBytes: number;
+
+  @ApiProperty({ type: Number, nullable: true })
+  durationMs: number | null;
+
+  @ApiProperty({ type: VideoMetadataDto, nullable: true })
+  metadata: VideoMetadataDto | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  failureCode: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  streamUrl: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  thumbnailUrl: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  downloadUrl: string | null;
+}

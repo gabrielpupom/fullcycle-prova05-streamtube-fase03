@@ -7,7 +7,7 @@ status: in_progress
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 4/6 completed
+**SIs:** 5/6 completed
 
 ## Fase 02 — Linha de base
 
@@ -49,8 +49,8 @@ status: in_progress
 
 ### SI-03.5 — Status, streaming, thumbnail e download
 
-- **Status:** pending
-- **Tests:** —
+- **Status:** completed
+- **Tests:** 13 testes unitários de Range e 3 E2E passaram. Cobertura de 200, 206 nos três formatos aceitos, 416 com o tamanho, status privado, JPEG, acesso público e download autenticado com bytes iguais. TypeScript e ESLint da etapa retornaram 0.
 
 ### SI-03.6 — Verificação integral e documentação
 

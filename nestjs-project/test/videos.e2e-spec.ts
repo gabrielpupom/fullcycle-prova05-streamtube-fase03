@@ -74,7 +74,7 @@ describe('Video upload (e2e)', () => {
       new DomainExceptionFilter(),
       new ValidationExceptionFilter(),
     );
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     database = app.get(DataSource);
     const tokens: string[] = [];
     for (const name of ['owner', 'other']) {
@@ -240,5 +240,60 @@ describe('Video upload (e2e)', () => {
       status: VideoStatus.Error,
       failureCode: 'VIDEO_INVALID_MEDIA',
     });
+
+    const url = await app.getUrl();
+    const base = `${url}/videos/${readyId}`;
+    const status = await fetch(base, { headers: auth(owner) });
+    expect(status.status).toBe(200);
+    expect(await status.json()).toMatchObject({
+      id: readyId,
+      status: 'ready',
+      streamUrl: `/videos/${readyId}/stream`,
+      thumbnailUrl: `/videos/${readyId}/thumbnail`,
+      downloadUrl: `/videos/${readyId}/download`,
+    });
+    expect((await fetch(base, { headers: auth(other) })).status).toBe(404);
+    expect((await fetch(`${url}/videos/${badId}/stream`)).status).toBe(404);
+    expect(readyId).not.toBe(badId);
+    for (const [range, start, end] of [
+      ['bytes=0-31', 0, 31],
+      ['bytes=32-', 32, media.length - 1],
+      ['bytes=-16', media.length - 16, media.length - 1],
+    ] as const) {
+      const response = await fetch(`${base}/stream`, { headers: { range } });
+      expect(response.status).toBe(206);
+      expect(response.headers.get('accept-ranges')).toBe('bytes');
+      expect(response.headers.get('content-range')).toBe(
+        `bytes ${start}-${end}/${media.length}`,
+      );
+      expect(Buffer.from(await response.arrayBuffer())).toEqual(
+        media.subarray(start, end + 1),
+      );
+    }
+    const invalidRange = await fetch(`${base}/stream`, {
+      headers: { range: 'bytes=999999-' },
+    });
+    expect(invalidRange.status).toBe(416);
+    expect(invalidRange.headers.get('content-range')).toBe(
+      `bytes */${media.length}`,
+    );
+    const full = await fetch(`${base}/stream`, {
+      headers: { range: 'bytes=0-1,8-9' },
+    });
+    expect(full.status).toBe(200);
+    expect(Buffer.from(await full.arrayBuffer())).toEqual(media);
+
+    const thumbnail = await fetch(`${base}/thumbnail`);
+    expect(thumbnail.status).toBe(200);
+    expect(thumbnail.headers.get('content-type')).toBe('image/jpeg');
+    expect(Buffer.from(await thumbnail.arrayBuffer()).subarray(0, 2)).toEqual(
+      Buffer.from([0xff, 0xd8]),
+    );
+
+    expect((await fetch(`${base}/download`)).status).toBe(401);
+    const download = await fetch(`${base}/download`, { headers: auth(other) });
+    expect(download.status).toBe(200);
+    expect(download.headers.get('content-disposition')).toMatch(/^attachment;/);
+    expect(Buffer.from(await download.arrayBuffer())).toEqual(media);
   }, 30_000);
 });

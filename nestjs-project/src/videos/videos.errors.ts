@@ -31,3 +31,13 @@ export class VideoStorageUnavailable extends DomainException {
     );
   }
 }
+
+export class VideoRangeNotSatisfiable extends DomainException {
+  constructor(readonly size: number) {
+    super(
+      'VIDEO_RANGE_NOT_SATISFIABLE',
+      416,
+      'Requested byte range is outside the video',
+    );
+  }
+}

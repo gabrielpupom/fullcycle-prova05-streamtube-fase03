@@ -60,6 +60,12 @@ export class VideosRepository {
     return video;
   }
 
+  findReady(id: string): Promise<Video | null> {
+    return this.database
+      .getRepository(Video)
+      .findOneBy({ id, status: VideoStatus.Ready });
+  }
+
   findProcessing(id: string): Promise<Video | null> {
     return this.database
       .getRepository(Video)
