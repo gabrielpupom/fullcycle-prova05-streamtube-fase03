@@ -7,7 +7,7 @@ status: in_progress
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 1/6 completed
+**SIs:** 2/6 completed
 
 ## Fase 02 — Linha de base
 
@@ -31,8 +31,9 @@ status: in_progress
 
 ### SI-03.2 — Entidades, migration e propriedade por canal
 
-- **Status:** pending
-- **Tests:** —
+- **Status:** completed
+- **Tests:** 6 suítes e 26 testes passaram em PostgreSQL. A suíte iniciou com a migration de vídeo ausente e, após a implementação, validou o FK, a unicidade, a reversão e a reaplicação. TypeScript exit 0. Migration aplicada no banco de desenvolvimento.
+- **Observations:** A suíte de migrations cria e remove um banco novo por execução. O banco do aplicativo e o das demais suítes ficam preservados.
 
 ### SI-03.3 — API de rascunho, assinatura de partes e conclusão
 
