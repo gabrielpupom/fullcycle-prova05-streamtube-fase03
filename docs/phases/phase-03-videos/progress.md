@@ -7,7 +7,7 @@ status: in_progress
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 2/6 completed
+**SIs:** 3/6 completed
 
 ## Fase 02 — Linha de base
 
@@ -37,8 +37,9 @@ status: in_progress
 
 ### SI-03.3 — API de rascunho, assinatura de partes e conclusão
 
-- **Status:** pending
-- **Tests:** —
+- **Status:** completed
+- **Tests:** 2 E2E passaram com PostgreSQL e MinIO reais. Cobertura de JWT, dono, limite nominal, upload direto, manifesto incorreto, confirmação repetida e um único evento. TypeScript e ESLint da etapa retornaram 0.
+- **Observations:** O teste de envio roteia a conexão até o storage interno preservando o cabeçalho Host da URL assinada.
 
 ### SI-03.4 — Despacho, worker, thumbnail e falhas
 
