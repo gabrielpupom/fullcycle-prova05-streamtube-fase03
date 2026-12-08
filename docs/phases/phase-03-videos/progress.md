@@ -7,7 +7,7 @@ status: in_progress
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 3/6 completed
+**SIs:** 4/6 completed
 
 ## Fase 02 — Linha de base
 
@@ -43,8 +43,9 @@ status: in_progress
 
 ### SI-03.4 — Despacho, worker, thumbnail e falhas
 
-- **Status:** pending
-- **Tests:** —
+- **Status:** completed
+- **Tests:** 3 E2E passaram com PostgreSQL, MinIO, Redis e o worker real do Compose. Um MP4 H.264 de 1 segundo chegou a ready com metadados e JPEG. Um arquivo inválido chegou a error com VIDEO_INVALID_MEDIA. TypeScript e ESLint da etapa retornaram 0.
+- **Observations:** A assinatura de partes tem limite de 600 requisições por minuto para permitir 299 partes dentro da mesma janela sem remover a limitação. O namespace da fila pode separar o worker de testes.
 
 ### SI-03.5 — Status, streaming, thumbnail e download
 

@@ -14,5 +14,6 @@ export default registerAs('video', () => ({
   redis: {
     host: process.env.VIDEO_REDIS_HOST ?? 'redis',
     port: Number(process.env.VIDEO_REDIS_PORT ?? 6379),
+    prefix: process.env.VIDEO_QUEUE_PREFIX ?? 'streamtube',
   },
 }));

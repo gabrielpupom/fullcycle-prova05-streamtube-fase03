@@ -42,5 +42,8 @@ export const envValidationSchema = Joi.object({
   }),
   VIDEO_REDIS_HOST: Joi.string().default('redis'),
   VIDEO_REDIS_PORT: Joi.number().port().default(6379),
+  VIDEO_QUEUE_PREFIX: Joi.string()
+    .pattern(/^[a-zA-Z0-9_-]+$/)
+    .default('streamtube'),
   SWAGGER_ENABLED: Joi.string().valid('true', 'false').default('false'),
 });

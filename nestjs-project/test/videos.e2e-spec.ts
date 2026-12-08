@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
@@ -12,6 +14,7 @@ import { Channel } from '../src/channels/entities/channel.entity';
 import { DomainExceptionFilter } from '../src/common/filters/domain-exception.filter';
 import { ValidationExceptionFilter } from '../src/common/filters/validation-exception.filter';
 import { User } from '../src/users/entities/user.entity';
+import { Video, VideoStatus } from '../src/videos/entities/video.entity';
 
 describe('Video upload (e2e)', () => {
   let app: INestApplication<App>;
@@ -26,6 +29,34 @@ describe('Video upload (e2e)', () => {
     sizeBytes: 3,
   };
   const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
+
+  async function putPart(url: string, contentLength: number, body: Buffer) {
+    const signed = new URL(url);
+    const storage = new URL(
+      process.env.VIDEO_S3_ENDPOINT ?? 'http://storage:9000',
+    );
+    return await new Promise<string | undefined>((resolve, reject) => {
+      const target = new URL(signed.pathname + signed.search, storage);
+      const send = target.protocol === 'https:' ? httpsRequest : httpRequest;
+      const upload = send(
+        target,
+        {
+          method: 'PUT',
+          headers: { host: signed.host, 'content-length': contentLength },
+        },
+        (response) => {
+          response.resume();
+          if (response.statusCode !== 200) {
+            reject(new Error(`Signed upload returned ${response.statusCode}`));
+            return;
+          }
+          resolve(response.headers.etag);
+        },
+      );
+      upload.on('error', reject);
+      upload.end(body);
+    });
+  }
 
   beforeAll(async () => {
     const fixtureModule = await Test.createTestingModule({
@@ -135,31 +166,7 @@ describe('Video upload (e2e)', () => {
       contentLength: number;
     };
     expect(contentLength).toBe(3);
-    const signed = new URL(url);
-    const storage = new URL(
-      process.env.VIDEO_S3_ENDPOINT ?? 'http://storage:9000',
-    );
-    const etag = await new Promise<string | undefined>((resolve, reject) => {
-      const target = new URL(signed.pathname + signed.search, storage);
-      const send = target.protocol === 'https:' ? httpsRequest : httpRequest;
-      const upload = send(
-        target,
-        {
-          method: 'PUT',
-          headers: { host: signed.host, 'content-length': contentLength },
-        },
-        (response) => {
-          response.resume();
-          if (response.statusCode !== 200) {
-            reject(new Error(`Signed upload returned ${response.statusCode}`));
-            return;
-          }
-          resolve(response.headers.etag);
-        },
-      );
-      upload.on('error', reject);
-      upload.end('abc');
-    });
+    const etag = await putPart(url, contentLength, Buffer.from('abc'));
     const finish = () =>
       request(app.getHttpServer())
         .post(`/videos/${id}/complete`)
@@ -180,4 +187,58 @@ describe('Video upload (e2e)', () => {
     );
     expect(entries[0].count).toBe('1');
   });
+
+  it('processes real video and invalid media with the Compose worker', async () => {
+    const media = await readFile('test/fixtures/video.mp4');
+    async function submit(body: Buffer): Promise<string> {
+      const result = await request(app.getHttpServer())
+        .post('/videos')
+        .set(auth(owner))
+        .send({ ...fixture, sizeBytes: body.length })
+        .expect(201);
+      const { id } = result.body as { id: string };
+      videoIds.push(id);
+      const signed = await request(app.getHttpServer())
+        .post(`/videos/${id}/parts`)
+        .set(auth(owner))
+        .send({ partNumber: 1 })
+        .expect(200);
+      const { url, contentLength } = signed.body as {
+        url: string;
+        contentLength: number;
+      };
+      const etag = await putPart(url, contentLength, body);
+      await request(app.getHttpServer())
+        .post(`/videos/${id}/complete`)
+        .set(auth(owner))
+        .send({ parts: [{ partNumber: 1, etag }] })
+        .expect(202);
+      return id;
+    }
+
+    const readyId = await submit(media);
+    const badId = await submit(Buffer.from('This is not a video.'));
+    let ready: Video | null = null;
+    let failed: Video | null = null;
+    for (let attempt = 0; attempt < 80; attempt++) {
+      ready = await database.getRepository(Video).findOneBy({ id: readyId });
+      failed = await database.getRepository(Video).findOneBy({ id: badId });
+      if (
+        ready?.status === VideoStatus.Ready &&
+        failed?.status === VideoStatus.Error
+      )
+        break;
+      await delay(250);
+    }
+    expect(ready).toMatchObject({
+      status: VideoStatus.Ready,
+      durationMs: 1000,
+      metadata: { videoCodec: 'h264', width: 64, height: 48 },
+      thumbnailKey: `videos/${readyId}/thumbnail.jpg`,
+    });
+    expect(failed).toMatchObject({
+      status: VideoStatus.Error,
+      failureCode: 'VIDEO_INVALID_MEDIA',
+    });
+  }, 30_000);
 });

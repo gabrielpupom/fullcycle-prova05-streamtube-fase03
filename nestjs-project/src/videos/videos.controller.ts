@@ -5,6 +5,7 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { JwtPayload } from '../auth/auth.types';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { VideoUploadService } from './video-upload.service';
@@ -32,6 +33,7 @@ export class VideosController {
   }
 
   @Post(':id/parts')
+  @Throttle({ default: { limit: 600, ttl: 60_000 } })
   @HttpCode(200)
   @ApiBearerAuth('access-token')
   @ApiOperation({ summary: 'Sign a part for direct upload to object storage' })

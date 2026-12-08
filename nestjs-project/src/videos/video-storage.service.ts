@@ -1,10 +1,18 @@
-import { Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { Readable } from 'node:stream';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  OnApplicationShutdown,
+} from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import {
   AbortMultipartUploadCommand,
   CompleteMultipartUploadCommand,
   CreateMultipartUploadCommand,
   HeadObjectCommand,
+  GetObjectCommand,
+  PutObjectCommand,
   ListPartsCommand,
   S3Client,
   S3ServiceException,
@@ -20,7 +28,7 @@ import { VideoStorageUnavailable } from './videos.errors';
 type StorageConfig = ConfigType<typeof videoConfig>['storage'];
 
 @Injectable()
-export class VideoStorage implements OnModuleDestroy {
+export class VideoStorage implements OnApplicationShutdown {
   private readonly logger = new Logger(VideoStorage.name);
   private readonly internal: S3Client;
   private readonly signing: S3Client;
@@ -167,7 +175,35 @@ export class VideoStorage implements OnModuleDestroy {
     );
   }
 
-  onModuleDestroy(): void {
+  async read(key: string, signal: AbortSignal, range?: string) {
+    const result = await this.request(() =>
+      this.internal.send(
+        new GetObjectCommand({ ...this.key(key), Range: range }),
+        { abortSignal: signal },
+      ),
+    );
+    if (!(result.Body instanceof Readable)) throw new VideoStorageUnavailable();
+    return {
+      body: result.Body,
+      contentLength: result.ContentLength,
+      contentRange: result.ContentRange,
+    };
+  }
+
+  async saveThumbnail(key: string, body: Buffer): Promise<void> {
+    await this.request(() =>
+      this.internal.send(
+        new PutObjectCommand({
+          ...this.key(key),
+          Body: body,
+          ContentType: 'image/jpeg',
+        }),
+        this.options(),
+      ),
+    );
+  }
+
+  onApplicationShutdown(): void {
     this.internal.destroy();
     this.signing.destroy();
   }
