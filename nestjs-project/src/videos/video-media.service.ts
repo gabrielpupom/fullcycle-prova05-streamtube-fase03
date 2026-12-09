@@ -29,16 +29,16 @@ export class VideoMediaService {
     if (!video) throw new VideoNotFound();
     const ready = video.status === VideoStatus.Ready;
     return {
-      id,
+      id: video.id,
       status: video.status,
       title: video.title,
       sizeBytes: video.sizeBytes,
       durationMs: video.durationMs,
       metadata: video.metadata,
       failureCode: video.failureCode,
-      streamUrl: ready ? `/videos/${id}/stream` : null,
-      thumbnailUrl: ready ? `/videos/${id}/thumbnail` : null,
-      downloadUrl: ready ? `/videos/${id}/download` : null,
+      streamUrl: ready ? `/videos/${video.id}/stream` : null,
+      thumbnailUrl: ready ? `/videos/${video.id}/thumbnail` : null,
+      downloadUrl: ready ? `/videos/${video.id}/download` : null,
     };
   }
 
@@ -97,7 +97,7 @@ export class VideoMediaService {
       headers: {
         'Content-Type': video.contentType,
         'Content-Length': String(object.contentLength ?? video.sizeBytes),
-        'Content-Disposition': `attachment; filename="video-${id}${suffix}"`,
+        'Content-Disposition': `attachment; filename="video-${video.id}${suffix}"`,
       },
     };
   }

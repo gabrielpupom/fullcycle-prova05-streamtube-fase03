@@ -23,7 +23,11 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import videoConfig from '../config/video.config';
 import type { Video } from './entities/video.entity';
 import { VIDEO_PART_TTL_SECONDS } from './videos.dto';
-import { VideoStorageUnavailable } from './videos.errors';
+import {
+  VideoStorageUnavailable,
+  VideoUploadMismatch,
+  VideoUploadState,
+} from './videos.errors';
 
 type StorageConfig = ConfigType<typeof videoConfig>['storage'];
 
@@ -68,6 +72,15 @@ export class VideoStorage implements OnApplicationShutdown {
     try {
       return await operation();
     } catch (error) {
+      if (error instanceof S3ServiceException) {
+        if (error.name === 'NoSuchUpload') throw new VideoUploadState();
+        if (
+          ['InvalidPart', 'InvalidPartOrder', 'EntityTooSmall'].includes(
+            error.name,
+          )
+        )
+          throw new VideoUploadMismatch();
+      }
       this.logger.warn(error instanceof Error ? error.name : 'Storage error');
       throw new VideoStorageUnavailable();
     }
@@ -98,6 +111,19 @@ export class VideoStorage implements OnApplicationShutdown {
         new AbortMultipartUploadCommand({
           ...this.key(sourceKey),
           UploadId: uploadId,
+        }),
+        this.options(),
+      ),
+    );
+  }
+
+  async checkUpload(sourceKey: string, uploadId: string): Promise<void> {
+    await this.request(() =>
+      this.internal.send(
+        new ListPartsCommand({
+          ...this.key(sourceKey),
+          UploadId: uploadId,
+          MaxParts: 1,
         }),
         this.options(),
       ),

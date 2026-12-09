@@ -30,7 +30,7 @@ export class VideoQueue
   private worker: Worker<VideoJob>;
   private timer?: NodeJS.Timeout;
   private reconciliation?: Promise<void>;
-  private stopping = false;
+  private readonly shutdown = new AbortController();
 
   constructor(
     @Inject(videoConfig.KEY)
@@ -81,7 +81,7 @@ export class VideoQueue
       throw new UnrecoverableError('Unexpected video job');
     }
     try {
-      await this.processing.process(job.data.videoId);
+      await this.processing.process(job.data.videoId, this.shutdown.signal);
     } catch (error) {
       if (error instanceof InvalidMedia) {
         await this.videos.markFailed(job.data.videoId, 'VIDEO_INVALID_MEDIA');
@@ -102,7 +102,7 @@ export class VideoQueue
           ),
         )
         .finally(() => {
-          if (!this.stopping) this.schedule();
+          if (!this.shutdown.signal.aborted) this.schedule();
         });
     }, 1000);
   }
@@ -127,10 +127,9 @@ export class VideoQueue
   }
 
   async beforeApplicationShutdown(): Promise<void> {
-    this.stopping = true;
+    this.shutdown.abort();
     clearTimeout(this.timer);
-    await this.reconciliation;
-    await this.worker?.close();
+    await Promise.all([this.reconciliation, this.worker?.close()]);
     await this.queue?.close();
   }
 }

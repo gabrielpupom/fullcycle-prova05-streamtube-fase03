@@ -48,6 +48,7 @@ services:
 
   video-worker:
     restart: unless-stopped
+    stop_grace_period: 30s
     build:
       context: .
       dockerfile: Dockerfile.worker
@@ -71,8 +72,10 @@ services:
       - POSTGRES_USER=streamtube
       - POSTGRES_PASSWORD=streamtube
       - POSTGRES_DB=streamtube
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U streamtube"]
+      test: ["CMD", "pg_isready", "-h", "db", "-U", "streamtube", "-d", "streamtube"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -129,5 +132,6 @@ services:
       retries: 15
 
 volumes:
+  postgres-data:
   video-storage:
   video-queue:

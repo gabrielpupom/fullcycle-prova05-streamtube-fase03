@@ -14,6 +14,11 @@ import { Channel } from '../src/channels/entities/channel.entity';
 import { DomainExceptionFilter } from '../src/common/filters/domain-exception.filter';
 import { ValidationExceptionFilter } from '../src/common/filters/validation-exception.filter';
 import { User } from '../src/users/entities/user.entity';
+import {
+  VideoOutbox,
+  VIDEO_UPLOADED_EVENT,
+} from '../src/videos/entities/video-outbox.entity';
+import { VideoStorage } from '../src/videos/video-storage.service';
 import { Video, VideoStatus } from '../src/videos/entities/video.entity';
 
 describe('Video upload (e2e)', () => {
@@ -167,14 +172,14 @@ describe('Video upload (e2e)', () => {
     };
     expect(contentLength).toBe(3);
     const etag = await putPart(url, contentLength, Buffer.from('abc'));
-    const finish = () =>
+    const finish = (videoId = id) =>
       request(app.getHttpServer())
-        .post(`/videos/${id}/complete`)
+        .post(`/videos/${videoId}/complete`)
         .set(auth(owner));
     await finish()
       .send({ parts: [{ partNumber: 1, etag: '"invalid"' }] })
       .expect(422);
-    const first = await finish()
+    const first = await finish(id.toUpperCase())
       .send({ parts: [{ partNumber: 1, etag }] })
       .expect(202);
     expect(first.body).toMatchObject({ id, status: 'processing' });
@@ -187,6 +192,98 @@ describe('Video upload (e2e)', () => {
     );
     expect(entries[0].count).toBe('1');
   });
+
+  it('recovers when an object was composed before the database committed', async () => {
+    const result = await request(app.getHttpServer())
+      .post('/videos')
+      .set(auth(owner))
+      .send(fixture)
+      .expect(201);
+    const { id } = result.body as { id: string };
+    videoIds.push(id);
+    const signed = await request(app.getHttpServer())
+      .post(`/videos/${id}/parts`)
+      .set(auth(owner))
+      .send({ partNumber: 1 })
+      .expect(200);
+    const { url, contentLength } = signed.body as {
+      url: string;
+      contentLength: number;
+    };
+    const etag = await putPart(url, contentLength, Buffer.from('abc'));
+    const draft = await database.getRepository(Video).findOneByOrFail({ id });
+    expect(draft.status).toBe(VideoStatus.Draft);
+    if (!draft.uploadId || !etag) throw new Error('Missing multipart fixture');
+    await app
+      .get(VideoStorage)
+      .compose(draft, draft.uploadId, [{ PartNumber: 1, ETag: etag }]);
+
+    const recovered = await request(app.getHttpServer())
+      .post(`/videos/${id}/complete`)
+      .set(auth(owner))
+      .send({ parts: [{ partNumber: 1, etag }] })
+      .expect(202);
+    expect(recovered.body).toMatchObject({ id, status: 'processing' });
+    await expect(
+      database.getRepository(VideoOutbox).countBy({ videoId: id }),
+    ).resolves.toBe(1);
+  });
+
+  it('returns 409 when storage has expired the draft upload session', async () => {
+    const result = await request(app.getHttpServer())
+      .post('/videos')
+      .set(auth(owner))
+      .send(fixture)
+      .expect(201);
+    const { id } = result.body as { id: string };
+    videoIds.push(id);
+    const draft = await database.getRepository(Video).findOneByOrFail({ id });
+    if (!draft.uploadId) throw new Error('Missing multipart fixture');
+    await app.get(VideoStorage).abort(draft.sourceKey, draft.uploadId);
+    await request(app.getHttpServer())
+      .post(`/videos/${id}/parts`)
+      .set(auth(owner))
+      .send({ partNumber: 1 })
+      .expect(409);
+    await request(app.getHttpServer())
+      .post(`/videos/${id}/complete`)
+      .set(auth(owner))
+      .send({ parts: [{ partNumber: 1, etag: 'test' }] })
+      .expect(409);
+  });
+
+  it('redelivers a published event missing from Redis and reconciles exhausted retries', async () => {
+    const channel = await database
+      .getRepository(Channel)
+      .findOneByOrFail({ user_id: userIds[0] });
+    const id = randomUUID();
+    videoIds.push(id);
+    await database.transaction(async (manager) => {
+      await manager.insert(Video, {
+        ...fixture,
+        id,
+        channelId: channel.id,
+        sourceKey: `videos/${id}/original`,
+        status: VideoStatus.Processing,
+      });
+      await manager.insert(VideoOutbox, {
+        videoId: id,
+        eventType: VIDEO_UPLOADED_EVENT,
+        publishedAt: new Date(),
+      });
+    });
+
+    let state: Video | null = null;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      state = await database.getRepository(Video).findOneBy({ id });
+      if (state?.status === VideoStatus.Error) break;
+      await delay(250);
+    }
+    expect(state).toMatchObject({
+      status: VideoStatus.Error,
+      failureCode: 'VIDEO_PROCESSING_FAILED',
+    });
+  }, 30_000);
 
   it('processes real video and invalid media with the Compose worker', async () => {
     const media = await readFile('test/fixtures/video.mp4');

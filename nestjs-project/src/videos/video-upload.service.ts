@@ -71,6 +71,7 @@ export class VideoUploadService {
     if (partNumber > this.partCount(video.sizeBytes))
       throw new VideoUploadMismatch();
 
+    await this.storage.checkUpload(video.sourceKey, video.uploadId);
     const contentLength = this.partLength(video.sizeBytes, partNumber);
     const url = await this.storage.signPart(
       video.sourceKey,
@@ -95,7 +96,7 @@ export class VideoUploadService {
       async (video, manager) => {
         if (!video) throw new VideoNotFound();
         if (video.status !== VideoStatus.Draft)
-          return { id, status: video.status };
+          return { id: video.id, status: video.status };
         if (!video.uploadId) throw new VideoUploadState();
 
         const existing = await this.storage.getFinalObject(video.sourceKey);
@@ -117,13 +118,13 @@ export class VideoUploadService {
           existing ?? (await this.storage.getFinalObject(video.sourceKey));
         if (
           final?.ContentLength !== video.sizeBytes ||
-          final.Metadata?.['video-id'] !== id
+          final.Metadata?.['video-id'] !== video.id
         ) {
           throw new VideoUploadMismatch();
         }
 
         await this.videos.markUploaded(manager, video);
-        return { id, status: video.status };
+        return { id: video.id, status: video.status };
       },
     );
   }

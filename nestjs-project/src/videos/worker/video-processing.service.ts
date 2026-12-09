@@ -46,22 +46,26 @@ export class VideoProcessingService {
     private readonly storage: VideoStorage,
   ) {}
 
-  async process(id: string): Promise<void> {
+  async process(id: string, shutdown: AbortSignal): Promise<void> {
     const video = await this.videos.findProcessing(id);
     if (!video) return;
 
+    shutdown.throwIfAborted();
     const dir = await mkdtemp(join(tmpdir(), 'streamtube-video-'));
     try {
       const original = join(dir, 'original');
       const thumbnail = join(dir, 'thumbnail.jpg');
-      const signal = AbortSignal.timeout(60 * 60 * 1000);
+      const signal = AbortSignal.any([
+        shutdown,
+        AbortSignal.timeout(60 * 60 * 1000),
+      ]);
       const { body } = await this.storage.read(video.sourceKey, signal);
       await pipeline(body, createWriteStream(original, { flags: 'wx' }), {
         signal,
       });
 
-      const { durationMs, metadata } = await this.inspect(original);
-      await this.command('ffmpeg', [
+      const { durationMs, metadata } = await this.inspect(original, shutdown);
+      await this.command('ffmpeg', shutdown, [
         '-nostdin',
         '-v',
         'error',
@@ -108,8 +112,9 @@ export class VideoProcessingService {
 
   private async inspect(
     original: string,
+    signal: AbortSignal,
   ): Promise<{ durationMs: number; metadata: VideoMetadata }> {
-    const stdout = await this.command('ffprobe', [
+    const stdout = await this.command('ffprobe', signal, [
       '-v',
       'error',
       ...INPUT_OPTIONS,
@@ -152,10 +157,12 @@ export class VideoProcessingService {
 
   private async command(
     program: 'ffprobe' | 'ffmpeg',
+    signal: AbortSignal,
     args: string[],
   ): Promise<string> {
     try {
       const { stdout } = await run(program, args, {
+        signal,
         encoding: 'utf8',
         timeout: 120_000,
         killSignal: 'SIGKILL',

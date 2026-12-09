@@ -17,3 +17,11 @@ Use the project MCP configuration at `.codex/config.toml` in a trusted Codex wor
 ## Verification
 
 Run the relevant unit, integration, and end-to-end tests for each step. Before closing a phase, run the full backend suites, `npx tsc --noEmit`, and `npm run lint` in the Compose container. Record evidence against each acceptance criterion.
+
+## Phase 03 video backend
+
+`nestjs-project/src/videos/` owns video drafts, multipart upload, private status and media delivery. The API creates a draft for the caller's channel, signs direct MinIO/S3 PUTs and commits the `processing` state together with an outbox record. The client sends file bytes to object storage. A separate NestJS worker dispatches the outbox to the BullMQ `video-processing` queue in Redis, uses ffprobe/FFmpeg and persists `ready` or `error`. The original and JPEG thumbnail live in a private bucket.
+
+The upload routes are `POST /videos`, `POST /videos/:id/parts` and `POST /videos/:id/complete`. `GET /videos/:id` returns owner-only status. Ready videos expose public `GET /videos/:id/stream` and `GET /videos/:id/thumbnail` and JWT-protected `GET /videos/:id/download`. The UUID is the stable URL identifier, and streaming supports a single HTTP byte range.
+
+See [Phase 03 plan](docs/phases/phase-03-videos/phase-03-videos.md), [verification and progress](docs/phases/phase-03-videos/progress.md) and [backend setup](nestjs-project/AGENTS.md).
