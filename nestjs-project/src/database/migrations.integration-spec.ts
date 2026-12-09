@@ -1,81 +1,89 @@
+import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
-import { User } from '../users/entities/user.entity';
-import { Channel } from '../channels/entities/channel.entity';
-import { RefreshToken } from '../auth/entities/refresh-token.entity';
-import { VerificationToken } from '../auth/entities/verification-token.entity';
-import { CreateUsersAndChannels1775687773260 } from './migrations/1775687773260-CreateUsersAndChannels';
-import { CreateAuthTokens1777579850478 } from './migrations/1777579850478-CreateAuthTokens';
-import { createTestDataSource } from '../test/create-test-data-source';
-
-const MANAGED_TABLES = [
-  'users',
-  'channels',
-  'refresh_tokens',
-  'verification_tokens',
-];
+import { AppDataSource } from './data-source';
 
 describe('Database migrations (integration)', () => {
+  const database = `migration_${randomUUID().replaceAll('-', '')}`;
+  let admin: DataSource;
   let dataSource: DataSource;
+  let created = false;
 
   beforeAll(async () => {
-    dataSource = createTestDataSource(
-      [User, Channel, RefreshToken, VerificationToken],
-      {
-        synchronize: false,
-        migrations: [
-          CreateUsersAndChannels1775687773260,
-          CreateAuthTokens1777579850478,
-        ],
-      },
-    );
-
+    if (AppDataSource.options.type !== 'postgres')
+      throw new Error('PostgreSQL is required');
+    admin = new DataSource({
+      ...AppDataSource.options,
+      database: 'postgres',
+      entities: [],
+      migrations: [],
+    });
+    await admin.initialize();
+    await admin.query(`CREATE DATABASE "${database}"`);
+    created = true;
+    dataSource = new DataSource({ ...AppDataSource.options, database });
     await dataSource.initialize();
-
-    await Promise.all([
-      ...MANAGED_TABLES.map((table) =>
-        dataSource.query(`DROP TABLE IF EXISTS "${table}" CASCADE`),
-      ),
-      dataSource.query(`DROP TABLE IF EXISTS "migrations" CASCADE`),
-    ]);
   });
 
   afterAll(async () => {
-    // The second test undoes the last migration, leaving token tables missing.
-    // Re-apply so the shared DB is fully migrated when subsequent suites run.
-    await dataSource.runMigrations();
-    await dataSource.destroy();
+    if (dataSource?.isInitialized) await dataSource.destroy();
+    if (admin?.isInitialized) {
+      try {
+        if (created) await admin.query(`DROP DATABASE "${database}"`);
+      } finally {
+        await admin.destroy();
+      }
+    }
   });
 
-  it('should apply all migrations and create all four tables', async () => {
-    const ranMigrations = await dataSource.runMigrations();
+  it('applies all migrations, enforces video ownership and reverses only the video schema', async () => {
+    const migrations = await dataSource.runMigrations();
+    expect(migrations.map(({ name }) => name)).toEqual([
+      'CreateUsersAndChannels1775687773260',
+      'CreateAuthTokens1777579850478',
+      'CreateVideos1780000000000',
+    ]);
 
-    expect(ranMigrations).toHaveLength(2);
+    const videoId = randomUUID();
+    const channelId = randomUUID();
+    const userId = randomUUID();
+    const createVideo = () =>
+      dataSource.query<unknown>(
+        `INSERT INTO videos (id, channel_id, title, source_key, content_type, size_bytes)
+         VALUES ($1, $2, 'Fixture', 'fixture/original', 'video/mp4', 10000000000)`,
+        [videoId, channelId],
+      );
+    await expect(createVideo()).rejects.toMatchObject({ code: '23503' });
+    await dataSource.query<unknown>(
+      'INSERT INTO users (id, email, password) VALUES ($1, $2, $3)',
+      [userId, 'video-fixture@example.test', 'unused'],
+    );
+    await dataSource.query<unknown>(
+      'INSERT INTO channels (id, user_id, name, nickname) VALUES ($1, $2, $3, $4)',
+      [channelId, userId, 'Fixture', 'fixture'],
+    );
+    await createVideo();
+    await expect(createVideo()).rejects.toMatchObject({ code: '23505' });
+    const enqueue = () =>
+      dataSource.query<unknown>(
+        "INSERT INTO video_outbox (video_id, event_type) VALUES ($1, 'video.upload.completed.v1')",
+        [videoId],
+      );
+    await enqueue();
+    await expect(enqueue()).rejects.toMatchObject({ code: '23505' });
 
-    const result = await dataSource.query<{ table_name: string }[]>(
+    await dataSource.undoLastMigration();
+    const tables = await dataSource.query<{ table_name: string }[]>(
       `SELECT table_name FROM information_schema.tables
        WHERE table_schema = 'public'
-         AND table_name = ANY($1::text[])
        ORDER BY table_name`,
-      [MANAGED_TABLES],
     );
-    const tableNames = result.map((r) => r.table_name);
-    expect(tableNames).toEqual([
+    expect(tables.map(({ table_name }) => table_name)).toEqual([
       'channels',
+      'migrations',
       'refresh_tokens',
       'users',
       'verification_tokens',
     ]);
-  });
-
-  it('should revert the last migration and remove token tables', async () => {
-    await dataSource.undoLastMigration();
-
-    const result = await dataSource.query<{ table_name: string }[]>(
-      `SELECT table_name FROM information_schema.tables
-       WHERE table_schema = 'public'
-         AND table_name = ANY($1::text[])`,
-      [['refresh_tokens', 'verification_tokens']],
-    );
-    expect(result).toHaveLength(0);
+    await expect(dataSource.runMigrations()).resolves.toHaveLength(1);
   });
 });

@@ -43,35 +43,30 @@ O projeto é um monorepo baseado em containers Docker. Cada subprojeto sobe sua 
 
 - **Frontend** (Next.js 16, App Router + React Server Components) — interface da plataforma. Segue o **modelo BFF**: o navegador nunca chama a API NestJS diretamente; todo tráfego passa por Route Handlers same-origin em `app/api/**`, que fazem proxy server-side para a API.
 - **API** (NestJS 11) — regras de negócio, autenticação (JWT + refresh token rotation), envio de e-mails e acesso ao banco.
-- **Database** (PostgreSQL 17) — usuários, canais e tokens de autenticação.
+- **Database** (PostgreSQL 17) — usuários, canais, tokens, vídeos e outbox de processamento.
 - **Email Service** (Mailpit) — captura os e-mails transacionais (confirmação de conta e recuperação de senha) em uma UI local.
-- **Video Worker** (FFmpeg) — processamento de vídeos *(planejado — Fase 03)*.
-- **Object Storage** (S3/MinIO) — arquivos de vídeo e thumbnails *(planejado — Fase 03)*.
-- **Message Queue** — fila de processamento de vídeos *(planejado — Fase 03)*.
+- **Video Worker** (FFmpeg) — extração de metadados e geração de thumbnails.
+- **Object Storage** (S3/MinIO) — originais e thumbnails em bucket privado.
+- **Message Queue** — fila de extração de metadados e geração de thumbnails.
 
 O diagrama de arquitetura completo (C4) está em `docs/diagrams/software-arch.mermaid`.
 
 ## 🚀 Como rodar
 
-Os dois subprojetos têm stacks Docker **separadas**. Suba primeiro o backend, rode as migrations e depois o frontend.
+Os dois subprojetos têm stacks Docker **separadas**. Suba primeiro o backend e depois o frontend quando quiser usar a interface das Fases 01 e 02.
 
-### 1. Backend (NestJS + PostgreSQL + Mailpit)
+### 1. Backend
 
 ```bash
 cd nestjs-project
 
-# Sobe API, banco e Mailpit
-docker compose up -d
+# Na primeira execução
+cp .env.example .env
 
-# Instala dependências (apenas na primeira vez)
-docker compose exec nestjs-api npm install
-
-# Cria o schema do banco (obrigatório — synchronize está desabilitado)
-docker compose exec nestjs-api npm run migration:run
-
-# Sobe o servidor de desenvolvimento em watch mode
-docker compose exec -d nestjs-api npm run start:dev
+docker compose up -d --build --wait
 ```
+
+O Compose instala as dependências, aplica as migrations e inicia a API e o worker. Se a porta 5432 estiver ocupada, ajuste `DB_PUBLISHED_PORT` no `.env`.
 
 Serviços disponíveis:
 
@@ -80,6 +75,7 @@ Serviços disponíveis:
 | API NestJS | http://localhost:3000 |
 | PostgreSQL | `localhost:5432` (db/user/senha: `streamtube`) |
 | Mailpit (UI de e-mails) | http://localhost:8025 |
+| MinIO (API S3) | http://localhost:9000 |
 | Swagger (opcional) | http://localhost:3000/api/docs — habilite com `SWAGGER_ENABLED=true` |
 
 ### 2. Frontend (Next.js)
@@ -103,14 +99,7 @@ A aplicação ficará disponível em **http://localhost:3001**.
 
 ### Backend (Jest)
 
-```bash
-cd nestjs-project
-docker compose exec nestjs-api npm test               # unitários + integração
-docker compose exec nestjs-api npm run test:e2e       # end-to-end (HTTP via supertest)
-docker compose exec nestjs-api npm run test:cov       # cobertura
-```
-
-Sufixos: `*.spec.ts` (unitário), `*.integration-spec.ts` (integração com banco real), `*.e2e-spec.ts` (end-to-end). Testes de integração/e2e rodam com `--runInBand`.
+Use os [comandos de teste do backend](nestjs-project/AGENTS.md#running-the-phase-03-checks) para rodar as suítes com banco e worker isolados e reproduzir a prova de 10 GB.
 
 ### Frontend (Vitest + Playwright)
 
@@ -125,6 +114,11 @@ Sufixos: `*.test.ts(x)` (unitário), `*.integration.test.ts(x)` (Route Handlers 
 ## ✅ Funcionalidades implementadas
 
 **Fase 01 — Configuração base** e **Fase 02 — Autenticação** estão concluídas (backend + frontend).
+
+
+### Vídeos (Fase 03)
+
+A API cadastra o rascunho, assina o envio direto ao MinIO em partes, e processa o original em um worker separado. Um vídeo pronto oferece thumbnail, streaming por intervalo HTTP e download. Consulte os [contratos e comandos do backend](nestjs-project/AGENTS.md#upload-and-playback) e o [registro de verificação da prova](docs/phases/phase-03-videos/progress.md).
 
 ### Autenticação (Fase 02)
 

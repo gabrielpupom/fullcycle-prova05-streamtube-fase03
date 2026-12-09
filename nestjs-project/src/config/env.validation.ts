@@ -20,5 +20,30 @@ export const envValidationSchema = Joi.object({
   MAIL_HOST: Joi.string().default('mailpit'),
   MAIL_PORT: Joi.number().default(1025),
   MAIL_FROM: Joi.string().default('"StreamTube" <noreply@streamtube.com>'),
+  VIDEO_S3_ENDPOINT: Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .default('http://storage:9000'),
+  VIDEO_S3_PUBLIC_ENDPOINT: Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .default('http://localhost:9000'),
+  VIDEO_S3_REGION: Joi.string().default('us-east-1'),
+  VIDEO_S3_BUCKET: Joi.string()
+    .pattern(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/)
+    .default('streamtube-videos'),
+  VIDEO_S3_ACCESS_KEY: Joi.when('NODE_ENV', {
+    is: 'production',
+    then: Joi.string().required(),
+    otherwise: Joi.string().default('streamtube'),
+  }),
+  VIDEO_S3_SECRET_KEY: Joi.when('NODE_ENV', {
+    is: 'production',
+    then: Joi.string().required(),
+    otherwise: Joi.string().default('streamtube-storage-dev'),
+  }),
+  VIDEO_REDIS_HOST: Joi.string().default('redis'),
+  VIDEO_REDIS_PORT: Joi.number().port().default(6379),
+  VIDEO_QUEUE_PREFIX: Joi.string()
+    .pattern(/^[a-zA-Z0-9_-]+$/)
+    .default('streamtube'),
   SWAGGER_ENABLED: Joi.string().valid('true', 'false').default('false'),
 });
